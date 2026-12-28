@@ -42,7 +42,7 @@ def shape(txt,size,fonts,track):
         wx=0;gl=[]
         for L,adv,ar in g:gl+=[(sf,c,wx+a,y,(cl)) for sf,c,a,y,cl in L];wx+=adv+(0 if rtl else track*size)
         R.append((wi,gl,wx,rtl))
-    sp=size*(.24 if rtl else .19)
+    sp=size*(.30 if rtl else .19)
     for wi,gl,wx,_ in (R[::-1] if rtl else R):out.append((wi,gl,x));x+=wx+sp
     tot=x-sp;G=[]
     for wi,gl,x0 in sorted(out):
@@ -169,9 +169,9 @@ class Project:
         b=dict(accent='#FFEF03',accent2='#F8BE14',white='#FFFFFF',white_low='#D2D2D2');b.update(P.get('brand',{}));b.setdefault('glow',b['accent']);P['brand']=b
         for k,v in dict(tracking=-.07,stagger=.028,letter_dur=.27,glow=1.,fps=30,motion_blur=.5,lead=.10,sfx=1.,burn_person=.30).items():P.setdefault(k,v)
         f=dict(en='Inter-Bold.ttf',ar='Alexandria-ExtraBold.ttf');f.update(P.get('fonts',{}));P['_fonts']={k:(FD+v if os.path.exists(FD+v) else rel(v)) for k,v in f.items()}
-        s.fps=P['fps'];s.ev=[];o=0.;s.S=[]
+        s.fps=P['fps'];s.ev=[];o=0.;s.S=[];P['grade']={**dict(bg=0,vignette=0,contrast=0),**P.get('grade',{})}
         for i,sh in enumerate(P['shots']):
-            pp=rel(sh['prep']);me=json.load(open(pp+'/meta.json'));sh['_p']=pp;sh['_m']=me;sh.setdefault('in',0);sh.setdefault('out',me['n']/me['fps']);sh['o']=o;sh['clock']=sh.get('clock','out' if P.get('voice') else 'src')
+            pp=rel(sh['prep']);me=json.load(open(pp+'/meta.json'));sh['_p']=pp;sh['_m']=me;sh['_t']=np.load(pp+'/track.npy') if os.path.exists(pp+'/track.npy') and sh.get('track',True) else None;sh.setdefault('in',0);sh.setdefault('out',me['n']/me['fps']);sh['o']=o;sh['clock']=sh.get('clock','out' if P.get('voice') else 'src')
             sh['t_in']=sh['in'] if sh['clock']=='src' else o;D=sh['out']-sh['in'];sh['n0']=round(o*s.fps);o+=D;sh['n1']=round(o*s.fps);sh['t_out']=sh['t_in']+D
             k=max(W/me['w'],H/me['h']);w,h=me['w']*k,me['h']*k;sh['rc']=((W-w)/2,(H-h)/2,(W+w)/2,(H+h)/2);sh.setdefault('drift',.018)
             ks=[];c=dict(DEF)
@@ -207,7 +207,7 @@ class Project:
             L=[];y=0;R=g.get('arc',0)
             for i,ln in enumerate(g['lines']):
                 sz=ln.get('size',g.get('size',130))
-                if i:y+=sz*ln.get('lead',g.get('lead',.82 if AR.search(ln['text']+g['lines'][i-1]['text']) else .6))
+                if i:y+=sz*ln.get('lead',g.get('lead',1.12 if AR.search(ln['text']+g['lines'][i-1]['text']) else .6))
                 l=Line(P,g,ln,i,y,R+y if R else 0);L.append(l)
                 s.ev.append(('pop',out(ln['t'])+.03,.16 if l.style=='white' else .26))
             g['L']=L;g['res']=min(2.,max(1.,math.exp(max(k['zoom'] for k in sh['ks']))*1.15))
@@ -223,16 +223,28 @@ class Project:
 Z=None
 def load(path,sc):
     global Z,SC;Z=Project(path);SC=sc;cv2.setNumThreads(1)
+def grade(im,pp,i):
+    g=Z.P['grade']
+    if not any(g.values()):return im
+    h,w=im.shape[:2];f=im.astype(np.float32)/255;y,x=np.mgrid[-1:1:h*1j,-1:1:w*1j].astype(np.float32);k=1-g['vignette']*np.clip((x*x*.8+y*y*.6),0,1)
+    if g['bg']:
+        m=cv2.imread(f'{pp}/matte/{i+1:05d}.png',0)
+        if m is not None:m=cv2.GaussianBlur(cv2.resize(m,(w,h)),(0,0),w/300).astype(np.float32)/255;k*=1-g['bg']*(1-m)
+    f=np.clip(f*k[...,None],0,1);c=g['contrast'];f=f*(1-c)+(f*f*(3-2*f))*c;return (f*255+.5).astype(np.uint8)
 @lru_cache(3)
 def foot(pp,i,cut):
-    im=cv2.imread(f'{pp}/frames/{i+1:05d}.jpg');im=cv2.cvtColor(im,cv2.COLOR_BGR2BGRA)
+    im=grade(cv2.imread(f'{pp}/frames/{i+1:05d}.jpg'),pp,i);im=cv2.cvtColor(im,cv2.COLOR_BGR2BGRA)
     if cut:
         m=cv2.imread(f'{pp}/matte/{i+1:05d}.png',0)
         if m is None:return None
         m=cv2.resize(m,im.shape[1::-1]);im=(im*(m[...,None]/255.)).astype(np.uint8);im[...,3]=m
     return skia.Image.fromarray(im,colorType=skia.kBGRA_8888_ColorType).withDefaultMipmaps()
 def draw_item(c,g,v,t,sh,fr):
-    P=Z.P;m=sk(M(v,g['z'],g['x'],g['y'],g['rot'],g['yaw']));df=g.get('defocus');bl=0;fade=1.
+    P=Z.P;m=M(v,g['z'],g['x'],g['y'],g['rot'],g['yaw'])
+    if sh['_t'] is not None:      # النص ملزوق في المكان حتى لو كاميرا التصوير تحركت
+        fi=lambda q:min(len(sh['_t'])-1,max(0,int(round((sh['in']+q-sh['t_in'])*sh['_m']['fps']))))
+        a=g.get('at',min([l.t for l in g['L']]) if 'L' in g else g['t']);D=sh['_t'][fi(t)]@np.linalg.inv(sh['_t'][fi(a)]);m=M(v,g['z'],0,0)@D@np.linalg.inv(M(v,g['z'],0,0))@m
+    m=sk(m);df=g.get('defocus');bl=0;fade=1.
     if g.get('hide') is not None and t>g['hide']:
         fade=1-(t-g['hide'])/.3
         if fade<=0:return
@@ -310,9 +322,13 @@ def audio(Z,out):
                 x=rd(sh['_m']['src'],sh['in'],sh['out']-sh['in']);k=min(len(x),240);r=np.linspace(0,1,k)[:,None]
                 if k:x[:k]*=r;x[-k:]*=r[::-1];put(x,sh['o'])
     pk=np.abs(V).max()
-    if pk>0:V*=.8/pk
+    if pk>0:   # مستوى الكلام زي المرجع (rms ~.13) مع ليمتر ناعم
+        q=np.abs(V).max(1);V*=.135/np.sqrt((V[q>.05*pk]**2).mean());V=np.where(np.abs(V)>.6,np.sign(V)*(.6+.3*np.tanh((np.abs(V)-.6)/.3)),V)
     X=track(Z.ev,Z.dur)*Z.P['sfx']*(1 if pk>0 else 1.4);X=np.pad(X,((0,max(0,n-len(X))),(0,0)))[:n];mix=V+X
-    if Z.P.get('music'):
+    if Z.P.get('music') and Z.P.get('music_db') is not None:   # مستوى ثابت نسبة للصوت، زي المرجع
+        m=rd(Z.rel(Z.P['music']),Z.P.get('music_in',0));m=np.tile(m,(n//len(m)+1,1))[:n];r=lambda a:np.sqrt((a[np.abs(a).max(1)>.02*np.abs(a).max()]**2).mean()) if np.abs(a).max()>0 else .2
+        m*=r(V)*10**(Z.P['music_db']/20)/r(m);e=int(.35*SR);m[-e:]*=np.linspace(1,0,e)[:,None]**1.5;mix+=m
+    elif Z.P.get('music'):
         m=rd(Z.rel(Z.P['music']));m=np.tile(m,(n//len(m)+1,1))[:n]
         from scipy.ndimage import uniform_filter1d
         e=np.sqrt(uniform_filter1d((V**2).mean(1),SR//5));mix+=m/max(1e-6,np.abs(m).max())*Z.P.get('music_gain',.22)*(1-.55*np.clip(e/.06,0,1))[:,None]

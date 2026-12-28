@@ -84,9 +84,29 @@ def grid():
         for v in range(120,H,120):cv2.line(im,(0,v),(W,v),(255,255,255),1);cv2.putText(im,str(v),(4,v-6),0,1,(0,255,255),3)
         cv2.putText(im,f'{i/A.fps:.2f}s',(700,1890),0,2.4,(0,0,255),6);T.append(cv2.resize(im,(480,853),interpolation=cv2.INTER_AREA))
     cv2.imwrite(f'{O}/grid.png',np.vstack([np.hstack(T[:4]),np.hstack(T[4:])]))
+def track():
+    """تتبع الخلفية (بلا الشخصية): track.npy = تحويل 3x3 لكل فريم في إحداثيات الشبكة، يبدأ من جديد عند كل قطع في الفوتج"""
+    from scipy.ndimage import gaussian_filter1d
+    k=max(W/w,H/h);B=np.array([[k,0,W/2-w*k/2],[0,k,H/2-h*k/2],[0,0,1.]]);iB=np.linalg.inv(B);sc=min(1,720/min(w,h));Q=np.diag([sc,sc,1.]);s=cv2.SIFT_create(2000);bf=cv2.BFMatcher();T=np.eye(3);T_=[];cuts=[];pr=None;ph=None;lost=0
+    for i,f in enumerate(F):
+        c=cv2.imread(f);c=cv2.resize(c,None,fx=sc,fy=sc);g=cv2.cvtColor(c,cv2.COLOR_BGR2GRAY);m=cv2.imread(f.replace('/frames/','/matte/')[:-3]+'png',0)
+        ms=None if m is None else ((cv2.dilate(cv2.resize(m,g.shape[::-1]),np.ones((25,25)))<40)*255).astype(np.uint8)
+        th=cv2.resize(c,(24,40),interpolation=cv2.INTER_AREA).astype(float)
+        if ph is not None and np.abs(th-ph).mean()>22 and (not cuts or i-cuts[-1]>A.fps*.5):cuts.append(i);T=np.eye(3);pr=None
+        ph=th;kp,d=s.detectAndCompute(g,ms);ok=False
+        if pr and d is not None and pr[1] is not None and len(kp)>8 and len(pr[0])>8:
+            M=[q[0] for q in bf.knnMatch(pr[1],d,k=2) if len(q)>1 and q[0].distance<.75*q[1].distance]
+            if len(M)>8:
+                X,inl=cv2.estimateAffinePartial2D(np.float32([pr[0][a.queryIdx].pt for a in M]),np.float32([kp[a.trainIdx].pt for a in M]),ransacReprojThreshold=2)
+                if X is not None and inl.sum()>=8 and .8<np.hypot(X[0,0],X[1,0])<1.25:T=B@np.linalg.inv(Q)@np.vstack([X,[0,0,1]])@Q@iB@T;ok=True
+        lost+=pr is not None and not ok;T_.append(T.copy());pr=(kp,d)
+    O_=np.array(T_);E=[0]+cuts+[len(O_)]
+    for a,b in zip(E,E[1:]):O_[a:b]=gaussian_filter1d(O_[a:b],1.2,axis=0,mode='nearest')
+    np.save(f'{O}/track.npy',O_);print('قطعات داخل الفوتج عند:',[round(c/A.fps,3) for c in cuts] or 'ما فيش',f'| فريمات بلا تتبع: {lost}')
 grid();json.dump(dict(fps=A.fps,w=w,h=h,n=len(F),src=os.path.abspath(A.src),audio=bool(has)),open(f'{O}/meta.json','w'))
 from concurrent.futures import ThreadPoolExecutor
 with ThreadPoolExecutor(2) as ex:
     J=[ex.submit(f) for f,ok in((words,has or A.voice),(matte,not A.no_matte)) if ok]
     [j.result() for j in J]
+track()
 print(f'{len(F)} فريم {w}x{h}، الصوت: {"نعم" if has else "لا"} → {O}')
