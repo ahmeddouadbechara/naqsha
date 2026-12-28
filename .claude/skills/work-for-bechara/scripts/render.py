@@ -333,6 +333,8 @@ def audio(Z,out):
         from scipy.ndimage import uniform_filter1d
         e=np.sqrt(uniform_filter1d((V**2).mean(1),SR//5));mix+=m/max(1e-6,np.abs(m).max())*Z.P.get('music_gain',.22)*(1-.55*np.clip(e/.06,0,1))[:,None]
     mix=np.tanh(mix*1.05)/np.tanh(1.05)*.95;sf.write(out,mix,SR)
+    lu=subprocess.run(['ffmpeg','-hide_banner','-i',out,'-af','ebur128','-f','null','-'],capture_output=True,text=True).stderr;L=float(re.findall(r'I:\s+(-?[\d.]+) LUFS',lu)[-1])
+    return f"volume={min(12,-14-L) if L>-60 else 0:.2f}dB,alimiter=limit=0.89:attack=3:release=60:level=disabled"
 def main():
     a=argparse.ArgumentParser();a.add_argument('project');a.add_argument('out');a.add_argument('--from',dest='a',type=float,default=0);a.add_argument('--to',dest='b',type=float);a.add_argument('--scale',type=float,default=1);a.add_argument('--still');a.add_argument('--jobs',type=int,default=os.cpu_count());A=a.parse_args();sys.path.insert(0,HERE)
     Q=Project(A.project);N=Q.N
@@ -342,9 +344,9 @@ def main():
         for i,n in zip(I,ns):cv2.putText(i,f'{n/Q.fps:.2f}',(8,int(40*A.scale)+10),0,1.3*A.scale+.2,(0,0,255),2)
         while len(I)%4 and len(I)>4:I.append(I[0]*0)
         cv2.imwrite(A.out,np.vstack([np.hstack(I[k:k+4]) for k in range(0,len(I),4)]) if len(I)>=4 else np.hstack(I));return
-    n0,n1=round(A.a*Q.fps),min(N,round((A.b or Q.dur)*Q.fps));wav=A.out+'.wav';audio(Q,wav)
+    n0,n1=round(A.a*Q.fps),min(N,round((A.b or Q.dur)*Q.fps));wav=A.out+'.wav';af=audio(Q,wav)
     w,h=int(W*A.scale),int(H*A.scale)
-    ff=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}','-r',str(Q.fps),'-i','-','-ss',str(A.a),'-i',wav,'-c:v','libx264','-preset','medium','-crf','17','-pix_fmt','yuv420p','-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-vf','scale=out_color_matrix=bt709','-c:a','aac','-b:a','256k','-shortest','-movflags','+faststart',A.out],stdin=subprocess.PIPE)
+    ff=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}','-r',str(Q.fps),'-i','-','-ss',str(A.a),'-i',wav,'-c:v','libx264','-preset','medium','-crf','17','-pix_fmt','yuv420p','-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-vf','scale=out_color_matrix=bt709','-af',af,'-ar','48000','-c:a','aac','-b:a','256k','-shortest','-movflags','+faststart',A.out],stdin=subprocess.PIPE)
     with ProcessPoolExecutor(A.jobs,initializer=load,initargs=(A.project,A.scale)) as p:
         def stream():
             q=deque()
