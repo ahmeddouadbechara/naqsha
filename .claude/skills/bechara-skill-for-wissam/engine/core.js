@@ -74,7 +74,7 @@ B.drawBg = drawBg;
 /* ---------- نص عربي + كشيدة ---------- */
 const FONT = B.FONT = { main: '700 %px BMain, BMainF', body: '500 %px BMain, BMainF', display: '900 %px BDisp, BDispF' };
 const fnt = B.font = (k, s) => (FONT[k] || FONT.main).replace('%', s * (k === 'display' ? B.dispScale || 1 : 1));
-const MARK = /[\u064B-\u065F\u0670]/, AR = /[\u0621-\u064A]/, DUAL = /[ئبتثجحخسشصضطظعغفقكلمنهي]/, Z = '\u200D', mc = mk(8, 8).getContext('2d');
+const MARK = /[\u064B-\u065F\u0670]/, AR = /[\u0621-\u064A\u066E]/, DUAL = /[\u066Eئبتثجحخسشصضطظعغفقكلمنهي]/, Z = '\u200D', mc = mk(8, 8).getContext('2d');
 const meas = (s, f) => { mc.font = f; mc.direction = 'rtl'; return mc.measureText(s).width; };
 const clusters = s => { const o = []; for (const ch of s) MARK.test(ch) && o.length ? o[o.length - 1] += ch : o.push(ch); return o; };
 /* مكان الكشيدة: صريح بـ «ـ» في النص، وإلا أحسن وصلة حسب عادات المرجع (بعد س/ص، قبل ا/د/ر/و، قبل آخر حرف) */
