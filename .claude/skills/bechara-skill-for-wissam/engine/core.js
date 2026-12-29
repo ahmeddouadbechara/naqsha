@@ -1,6 +1,8 @@
 /* Bechara engine — نواة: توقيت، خطوط، كشيدة زنبركية، خلفيات، نقلات. كل شي دالة في رقم الفريم (deterministic). */
 (() => {
-const W = 1080, H = 1920, FPS = 30, B = window.B = { W, H, FPS, vectors: {}, events: [] };
+let W = 1080, H = 1920, D = Math.hypot(W, H); const FPS = 30, B = window.B = { W, H, FPS, vectors: {}, events: [] };
+/* المقاس: ناديها في أول سطر من project.js — B.size(1920,1080) للعرض */
+B.size = (w, h) => { B.W = W = w; B.H = H = h; D = Math.hypot(w, h); };
 const PI = Math.PI, clamp = B.clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = B.lerp = (a, b, p) => a + (b - a) * p;
 /* p خطي من فريم a ولمدة d */
@@ -35,13 +37,13 @@ const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i,
 const fbm = (x, y) => .55 * noise(x, y) + .3 * noise(2.1 * x + 7, 2.1 * y + 3) + .15 * noise(4.3 * x + 1, 4.3 * y + 9);
 const bgc = {};
 function makeBg(k) {
-  const T = B.theme, w = 270, h = 480, s = mk(w, h), g = s.getContext('2d'), im = g.createImageData(w, h), base = hex(k === 'cream' ? T.cream : T.dark), gl = hex(k === 'cream' ? mix(T.cream, T.accent, .3) : T.glow), hot = hex(T.accent);
+  const T = B.theme, w = W / 4 | 0, h = H / 4 | 0, m = Math.min(w, h), s = mk(w, h), g = s.getContext('2d'), im = g.createImageData(w, h), base = hex(k === 'cream' ? T.cream : T.dark), gl = hex(k === 'cream' ? mix(T.cream, T.accent, .3) : T.glow), hot = hex(T.accent);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const u = x / w, v = y / w, a = (u * .78 + v * .62) * .62, b = (-u * .62 + v * .78) * 1.15; // تموّج حريري مايل
+    const u = x / m, v = y / m, a = (u * .78 + v * .62) * .62, b = (-u * .62 + v * .78) * 1.15; // تموّج حريري مايل
     const q = fbm(a * 2.2, b * 3.4), r = fbm(a * 2.4 + 2.6 * q + 5, b * 3.6 + 2.2 * q);
     const f = Math.pow(1 - Math.abs(2 * noise(a * 2 + 3.1 * r, b * 3.1 + 2.3 * q) - 1), 5) * clamp((noise(a * 3 + 9, b * 2.4) - .28) * 2.2);
-    const fall = clamp((v / 1.78 - .3) * 1.9) * (.35 + .65 * u);
-    const top = .85 * Math.exp(-((u - 1) ** 2 * 3.4 + (v - .12) ** 2 * 4.6)), bl = .6 * Math.exp(-((u) ** 2 * 4 + (v - 1.7) ** 2 * 5));
+    const fall = clamp((y / h - .3) * 1.9) * (.35 + .65 * x / w);
+    const top = .85 * Math.exp(-((u - w / m) ** 2 * 3.4 + (v - .12) ** 2 * 4.6)), bl = .6 * Math.exp(-((u) ** 2 * 4 + (v - h / m + .08) ** 2 * 5));
     const i = (y * w + x) * 4;
     for (let c = 0; c < 3; c++) im.data[i + c] = k === 'cream' ? lerp(base[c], gl[c], f * .16 * fall) : k === 'black' ? 0
       : base[c] * .85 + gl[c] * (top + bl) * .8 + hot[c] * f * fall * .4 + gl[c] * r * .1;
@@ -138,19 +140,18 @@ B.txt = (c, s, x, y, size, col, f = 'main', al = 'center') => { c.save(); c.font
 const rr = B.rr = (c, x, y, w, h, r) => { c.beginPath(); const q = v => Math.max(0, Math.min(v, w / 2, h / 2)); c.roundRect(x, y, Math.max(0, w), Math.max(0, h), Array.isArray(r) ? r.map(q) : q(r)); };
 B.star = (c, x, y, r, col) => { c.save(); c.translate(x, y); c.fillStyle = col; c.beginPath(); for (let i = 0; i < 4; i++) { c.rotate(PI / 2); c.moveTo(0, -r); c.quadraticCurveTo(r * .12, -r * .12, r, 0); c.lineTo(0, 0); c.lineTo(-r * .0, -r); } c.fill(); c.restore(); };
 B.petals = (c, r, n = 10, d = .13, rot = 0) => { c.beginPath(); for (let i = 0; i <= 180; i++) { const a = i / 180 * 2 * PI, q = r * (1 - d + d * 1.6 * Math.sqrt(Math.abs(Math.sin(a * n / 2)))); c.lineTo(q * Math.cos(a + rot), q * Math.sin(a + rot)); } c.closePath(); };
-const D = Math.hypot(W, H);
 B.trans = { // f(c, A, Bd, p, o, P) — A يرسم القديم، Bd يرسم الجديد، p خطي 0..1
   cut: { d: 0 },
   fade: { d: 8, f(c, A, N, p) { A(); c.globalAlpha = p; N(); } },
   iris: { d: 10, f(c, A, N, p, o, P) { A(); const x = o.x ?? W / 2, y = o.y ?? H * .3, r = B.soft(p) * D * .78 + 8; c.save(); c.beginPath(); c.arc(x, y, r, 0, 7); c.clip(); N(); c.restore(); for (let i = 0; i < 5; i++) { c.strokeStyle = rgba(P.T.accent, i ? .4 - i * .07 : 1); c.lineWidth = i ? 2 : 7; c.beginPath(); c.arc(x, y, r + i * 14, 0, 7); c.stroke(); } } },
-  bar: { d: 10, f(c, A, N, p, o, P) { A(); const y = o.y ?? H * .6, q = B.soft(clamp((p - .12) / .88)), a = lerp(y, 0, q), b = lerp(y, H, q); c.save(); c.beginPath(); c.rect(0, a - 1.5, W * clamp(p * 6), b - a + 3); c.clip(); N(); c.restore(); if (p < .55) { c.save(); c.globalAlpha *= 1 - p / .55; B.dot(c, W / 2, (a + b) / 2, 14, 1); c.restore(); } } },
+  bar: { d: 10, f(c, A, N, p, o, P) { A(); const y = o.y ?? H * (W > H ? .5 : .6), q = B.soft(clamp((p - .12) / .88)), a = lerp(y, 0, q), b = lerp(y, H, q); c.save(); c.beginPath(); c.rect(0, a - 1.5, W * clamp(p * 6), b - a + 3); c.clip(); N(); c.restore(); if (p < .55) { c.save(); c.globalAlpha *= 1 - p / .55; B.dot(c, W / 2, (a + b) / 2, 14, 1); c.restore(); } } },
   slash: { d: 13, f(c, A, N, p, o, P) { A(); const dir = o.dir ?? 1, k = o.k ?? .32, q = B.soft(p), x = dir > 0 ? lerp(-H * k - 120, W + 120, q) : lerp(W + H * k + 120, -120, q) - H * k * 0, L = (X, w, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(X + H * k, 0); c.lineTo(X + H * k + w, 0); c.lineTo(X + w, H); c.lineTo(X, H); c.fill(); };
       c.save(); c.beginPath(); if (dir > 0) { c.moveTo(-D, 0); c.lineTo(x + H * k, 0); c.lineTo(x, H); c.lineTo(-D, H); } else { c.moveTo(D * 2, 0); c.lineTo(x + H * k, 0); c.lineTo(x, H); c.lineTo(D * 2, H); } c.clip(); N(); c.restore();
       L(x - 26, 12, P.T.ink); L(x - 16, 74, P.T.white); L(x - 6, 54, P.T.accent); const v = lerp(.35, .6, p); B.glow(c, x + H * k * (1 - v) + 20, H * v, 130, .8); B.star(c, x + H * k * (1 - v) + 20, H * v, 44, P.T.white); } },
   panel: { d: 12, f(c, A, N, p, o, P) { const q = B.soft(p), dx = o.dx ?? 1, dy = o.dy ?? 0; c.save(); c.translate(-dx * W * .45 * q, -dy * H * .3 * q); A(); c.restore(); const m = 1 - q, s = lerp(.72, 1, q); c.save(); c.translate(W / 2 + dx * W * 1.02 * m, H / 2 + dy * H * m); c.scale(s, s); c.translate(-W / 2, -H / 2); c.shadowColor = rgba(P.T.ink, .5); c.shadowBlur = 60; rr(c, 0, 0, W, H, 110 * m + 1); c.fillStyle = P.T.ink; c.fill(); c.shadowBlur = 0; c.clip(); N(); c.restore(); } },
   bloom: { d: 14, f(c, A, N, p, o, P) { A(); const x = o.x ?? W / 2, y = o.y ?? H * .3, e = p ** 2.1, R = 95 + D * 1.75 * e; c.save(); c.translate(x, y); for (const [r, col] of [[1, P.T.accent], [.62, P.T.ink]]) { c.fillStyle = col; B.petals(c, R * r, 10, .13, p * .8); c.fill(); } c.beginPath(); c.arc(0, 0, R * .36, 0, 7); c.strokeStyle = P.T.white; c.lineWidth = 6; c.stroke(); c.clip(); c.translate(-x, -y); N(); c.restore(); } },
   shrink: { d: 16, f(c, A, N, p, o, P) { N(); const q = B.io(p), x = o.x ?? W / 2, y = o.y ?? o.ny ?? H * .335, w = lerp(W, 26, q), h = lerp(H, 26, q), cx = lerp(W / 2, x, q), cy = lerp(H / 2, y, q), s = Math.max(w / W, .01); if (p >= .999) return; c.save(); rr(c, cx - w / 2, cy - h / 2, w, h, lerp(0, W * .5, clamp(q * 1.6))); c.clip(); c.fillStyle = P.T.accent; c.fillRect(0, 0, W, H); c.globalAlpha *= clamp((.95 - q) * 6); c.translate(cx, cy); c.scale(s, s); c.translate(-W / 2, -H / 2); A(); c.restore(); } },
-  diamond: { d: 13, f(c, A, N, p, o, P) { A(); const e = p ** 2, a = lerp(PI / 4, -.25, p), s = 60 + D * 1.25 * e; c.save(); c.translate(W / 2, H * .4); c.rotate(a); c.beginPath(); c.rect(-s / 2, -s / 2, s, s); c.strokeStyle = P.T.accent; c.lineWidth = 12; c.stroke(); c.clip(); c.rotate(-a); c.translate(-W / 2, -H * .4); N(); c.restore(); } },
+  diamond: { d: 13, f(c, A, N, p, o, P) { A(); const e = p ** 2, a = lerp(PI / 4, -.25, p), s = 60 + D * 1.25 * e; c.save(); c.translate(W / 2, H * (W > H ? .5 : .4)); c.rotate(a); c.beginPath(); c.rect(-s / 2, -s / 2, s, s); c.strokeStyle = P.T.accent; c.lineWidth = 12; c.stroke(); c.clip(); c.rotate(-a); c.translate(-W / 2, -H * (W > H ? .5 : .4)); N(); c.restore(); } },
   wipe: { d: 10, f(c, A, N, p, o) { const x = B.soft(p) * (W + 160) - 80; A(); const l = B.layer(); l.clearRect(0, 0, W, H); B.into(l, N); l.globalCompositeOperation = 'destination-in'; const g = l.createLinearGradient(x - 70, 0, x + 70, 0); g.addColorStop(0, '#000'); g.addColorStop(1, 'transparent'); l.fillStyle = g; l.fillRect(0, 0, W, H); l.globalCompositeOperation = 'source-over'; if (o.rtl) { c.save(); c.translate(W, 0); c.scale(-1, 1); c.drawImage(l.canvas, 0, 0); c.restore(); } else c.drawImage(l.canvas, 0, 0); } },
   /* دخول من فتحة: المشهد القديم يكبر على الفتحة (o = {x,y,w,h,r}) والجديد جواها */
   portal: { d: 20, f(c, A, N, p, o, P) { const e = B.io(p), x = o.x ?? W / 2, y = o.y ?? H * .33, w = o.w ?? 260, h = o.h ?? 440, z = Math.pow(9, e), open = B.soft(clamp(p / .4)), cx = lerp(x, W / 2, e), cy = lerp(y, H / 2, e); c.save(); c.translate(cx, cy); c.scale(z, z); c.translate(-x, -y); A(); c.restore(); c.save(); rr(c, cx - w * z / 2 + w * z * (1 - open), cy - h * z / 2, w * z * open, h * z, (o.r ?? w / 2) * z); c.clip(); const s = lerp(.35, 1, e); c.translate(cx, cy); c.scale(s, s); c.translate(-W / 2, -H / 2); c.fillStyle = P.bg === 'cream' ? P.T.cream : P.T.dark; c.fillRect(-W * 2, -H * 2, W * 5, H * 5); N(); c.restore(); } },
@@ -167,22 +168,23 @@ function drawScene(S, t) {
   const V = [].concat(S.vector || []);
   for (const v of V) { const o = typeof v === 'function' ? { draw: v } : v, fn = o.draw || B.vectors[o.type]; if (!fn) throw Error('فيكتور غير موجود: ' + o.type); const vt = t - (o.at ?? S.vat);
     if (vt < 0) continue; const e = o.enter ?? 'pop', z = e === 'pop' ? lerp(.3, 1, B.pop(vt)) : e === 'zoomout' ? lerp(2.5, 1, spring(vt, .36)) : 1;
-    c.save(); c.translate(o.x ?? W / 2, o.y ?? S.vy); const k = (o.scale ?? 1) * z * hold; c.scale(k, k); if (e === 'pop') c.globalAlpha *= clamp(vt / 3); if (o.exit !== 'stay') c.globalAlpha *= 1 - clamp(gone * 1.2); fn(c, vt + (S.i === 0 && o.type === 'orbitDot' ? 24 : 0), o, P, S); c.restore(); }
+    c.save(); c.translate(o.x ?? S.vx, o.y ?? S.vy); const k = (o.scale ?? 1) * z * hold; c.scale(k, k); if (e === 'pop') c.globalAlpha *= clamp(vt / 3); if (o.exit !== 'stay') c.globalAlpha *= 1 - clamp(gone * 1.2); fn(c, vt + (S.i === 0 && o.type === 'orbitDot' ? 24 : 0), o, P, S); c.restore(); }
   c.save(); if (gone) { c.globalAlpha *= 1 - gone; c.translate(0, -16 * gone); } c.translate(W / 2, H / 2); c.scale(hold, hold); c.translate(-W / 2, -H / 2);
-  for (const L of S.L) { const col = L.c ? P[L.c] || L.c : L.accent ? P.accent : P.ink; if (L.echo) { for (const i of [-2, -1, 1, 2]) { c.save(); c.globalAlpha *= .13; L.draw(c, W / 2, L.y + i * L.s * 1.5, t - L.at - 6 - 2 * Math.abs(i), P.ink); c.restore(); } } L.draw(c, L.x ?? W / 2, L.y, t - L.at, col); }
+  for (const L of S.L) { const col = L.c ? P[L.c] || L.c : L.accent ? P.accent : P.ink; if (L.echo) { for (const i of [-2, -1, 1, 2]) { c.save(); c.globalAlpha *= .13; L.draw(c, L.x ?? S.tx, L.y + i * L.s * 1.5, t - L.at - 6 - 2 * Math.abs(i), P.ink); c.restore(); } } L.draw(c, L.x ?? S.tx, L.y, t - L.at, col); }
   c.restore(); c.restore();
 }
 B.load = async P => {
   Object.assign(B.theme, P.theme || {}); B.P = P; const imgs = B.img = {};
   await Promise.all(['700 80px BMain', '700 80px BMainF', '500 80px BMain', '500 80px BMainF', '900 80px BDisp', '900 80px BDispF'].map(f => document.fonts.load(f, 'أبجد Az09').catch(() => 0)));
   await Promise.all(Object.entries(P.images || {}).map(async ([k, u]) => { const i = new Image(); i.src = u; await i.decode(); imgs[k] = i; }));
-  let at = 0; const Sx = B.scenes = P.scenes.map((s, i) => {
+  B.scenes0 = []; let at = 0; const Sx = B.scenes = P.scenes.map((s, i) => {
     const S = { bg: 'dark', dur: 78, ...s }; S.i = i; S.start = at; at += S.dur; S.last = i === P.scenes.length - 1; S.P = palette(S.photo ? 'dark' : S.bg);
     const T = typeof S.in === 'string' ? { type: S.in } : S.in || { type: i ? 'fade' : 'cut' }; S.T = T; if (!B.trans[T.type]) throw Error('نقلة غير موجودة: ' + T.type); S.td = i ? T.d ?? B.trans[T.type].d : 0;
-    const d0 = i ? Math.round(S.td * .55) : 3; const ring = [].concat(S.vector || []).some(v => v.type === 'ring'); S.vat = S.vat ?? (!i ? 0 : T.type === 'shrink' ? S.td - 3 : T.type === 'portal' ? 0 : Math.round(d0 * .5)); S.vy = S.vy ?? H * (ring ? .47 : .335); if (ring) S.ty ??= H * .46, S.w ??= 440; T.ny = S.vy;
+    const d0 = i ? Math.round(S.td * .55) : 3; const ring = [].concat(S.vector || []).some(v => v.type === 'ring'); S.vat = S.vat ?? (!i ? 0 : T.type === 'shrink' ? S.td - 3 : T.type === 'portal' ? 0 : Math.round(d0 * .5)); const wide = W > H, side = wide && S.vector && !ring; S.vy = S.vy ?? H * (wide ? .5 : ring ? .47 : .335); S.vx = S.vx ?? W * (side ? .255 : .5); S.tx = S.tx ?? W * (side ? .72 : .5); if (ring) S.ty ??= H * .46, S.w ??= 440; T.ny = S.vy; if (wide) { const o = T.type === 'portal' ? B.scenes0[i - 1] : S; if (/iris|bloom|shrink|portal|aperture/.test(T.type)) T.x ??= o.vx, T.y ??= o.vy; } B.scenes0[i] = S;
     if (T.type === 'portal') [].concat(P.scenes[i - 1].vector || []).forEach(v => v.exit ??= 'stay');
-    const ls = (S.lines || []).map(l => typeof l === 'string' ? { t: l } : l), w = S.w ?? 660; let y = S.ty ?? (S.vector ? (ls.length > 2 ? H * .56 : H * .64) : S.photo ? H * .56 : H * .46), tt = d0 + (S.vector ? 4 : 1);
+    const ls = (S.lines || []).map(l => typeof l === 'string' ? { t: l } : l), w = S.w ?? (wide ? 720 : 660); let y = S.ty ?? (S.vector ? (ls.length > 2 ? H * .56 : H * .64) : S.photo ? H * .56 : H * .46), tt = d0 + (S.vector ? 4 : 1);
     S.L = ls.map((l, j) => { const small = l.small, L = new Line({ w: small ? 820 : w, s: small ? 46 : l.f === 'display' ? 190 : 122, f: small ? 'body' : 'main', k: small ? false : undefined, ...l }); if (l.y == null) { if (j) y += L.s * (small ? 1.7 : L.f === 'display' ? 1.02 : 1.28); L.y = y; } L.at = l.at ?? tt; tt = L.at + L.rev * .85; return L; });
+    if (wide && S.ty == null && !ls.some(l => l.y != null) && S.L.length) { const d = H / 2 - (S.L[0].y + S.L.at(-1).y) / 2 + S.L[0].s * .3; S.L.forEach(L => L.y += d); } // توسيط رأسي في العرض
     if (i) B.events.push({ f: S.start, k: 'whoosh' }); S.L.forEach(L => { B.events.push({ f: S.start + L.at, k: 'tick', n: L.n, d: L.rev }); if (L.K) B.events.push({ f: S.start + L.at + L.rev + 2, k: 'stretch' }); }); (S.sfx || []).forEach(e => B.events.push({ ...e, f: S.start + e.f }));
     return S; });
   B.frames = at; main = document.querySelector('canvas'); main.width = W; main.height = H; B.acc = main.getContext('2d'); B.sub = mk(W, H).getContext('2d'); return { frames: at, events: B.events };
