@@ -22,9 +22,16 @@ def clip(p):
     except Exception as e: return dict(file=p, error=str(e)[:200]), None, None
 def music(p):
     import librosa
-    y, sr = librosa.load(p, sr=22050); t, b = librosa.beat.beat_track(y=y, sr=sr, units="time"); r = librosa.feature.rms(y=y, hop_length=512)[0]; k = int(sr/512)
+    sr = 22050       # عن طريق ffmpeg عشان m4a/aac
+    y = np.frombuffer(subprocess.check_output(["ffmpeg", "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]), np.float32); t, b = librosa.beat.beat_track(y=y, sr=sr, units="time"); r = librosa.feature.rms(y=y, hop_length=512)[0]; k = int(sr/512)
     s = np.convolve(r, np.ones(k)/k, "valid"); j = s[k:]-s[:-k]; n = int(np.argmax(j))+k if len(j) else 0; drop = librosa.frames_to_time(n, sr=sr)
     o = librosa.onset.onset_strength(y=y, sr=sr); ot = librosa.times_like(o, sr=sr); near = [float(x) for x in ot[(abs(ot-drop) < 1)]]; drop = max(near, key=lambda x: o[int(np.argmin(abs(ot-x)))]) if near else float(drop)
+    b = np.asarray(b); k = np.arange(len(b))
+    if len(b) > 16:                                   # سرعة ثابتة؟ شبكة منتظمة بدل بيتات مهزوزة
+        q = np.polyfit(k, b, 1); res = b-np.polyval(q, k)
+        if res.std() < .035: b = np.polyval(q, np.arange(-int(q[1]/q[0]), len(b)+int((len(y)/sr-b[-1])/q[0]))); t = 60/q[0]
+    h = 64; e = np.log1p(50*np.sqrt(np.add.reduceat(y**2, np.arange(0, len(y), h))/h)); e = np.maximum(np.diff(e, prepend=e[0]), 0); et = np.arange(len(e))*h/sr   # توقيت الضربة من الموجة نفسها
+    off = np.arange(-.09, .09, .003); b = b+off[int(np.argmax([np.interp(b+x, et, e).mean() for x in off]))]; b = b[(b >= 0) & (b < len(y)/sr)]
     return dict(file=os.path.abspath(p), dur=round(len(y)/sr, 2), bpm=round(float(np.atleast_1d(t)[0]), 1), drop=round(drop, 2), beats=[round(float(x), 3) for x in b])
 def main():
     src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); fs = sorted(os.path.join(d, f) for d, _, x in os.walk(src) for f in x if not f.startswith("."))

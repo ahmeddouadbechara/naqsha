@@ -4,7 +4,7 @@ python3 plan.py scan/clips.json edit.json --style beat|event [--order 3,1,5:2.4,
 order: رقم الكليب، و ":ثانية" لبداية اللقطة (بدونها best_in)"""
 import json, argparse
 a = argparse.ArgumentParser(); a.add_argument("clips"); a.add_argument("out"); a.add_argument("--style", default="event", choices=["beat", "event"]); a.add_argument("--order"); a.add_argument("--len", type=float, default=30)
-a.add_argument("--music", type=int, default=0); a.add_argument("--start", type=float, default=0); a.add_argument("--logo"); a.add_argument("--size", default="1080x1920"); a = a.parse_args()
+a.add_argument("--music", type=int, default=0); a.add_argument("--start", type=float, default=0); a.add_argument("--drop", type=float, help="وقت الدروب في الأغنية (بالثواني)"); a.add_argument("--logo"); a.add_argument("--size", default="1080x1920"); a = a.parse_args()
 J = json.load(open(a.clips, encoding="utf-8")); C = {c["id"]: c for c in J["clips"] if "error" not in c}; M = J["music"][a.music] if J["music"] else None; FPS = 30
 order = [(int(x.split(":")[0]), float(x.split(":")[1]) if ":" in x else None) for x in a.order.split(",")] if a.order else [(i, None) for i in C]
 B = [b-a.start for b in M["beats"] if b-a.start > .2] if M else []
@@ -15,7 +15,7 @@ while B[-1] < a.len+5: B.append(B[-1]+per)
 LENS = [1, 1, 1, 1, 2, 1, 1, 1] if a.style == "beat" else [1, 1, 2, 1, 2, 2, 1, 2, 2, 1]
 if per < .5: LENS = [2*x for x in LENS]                      # موسيقى سريعة: بيتين لكل لقطة
 TR = ["cut"] if a.style == "beat" else ["flash", "cut", "leak", "flash", "cut", "whip", "flash", "cut", "flash", "leak"]
-drop = M["drop"]-a.start if M else None; S = []; t = 0; bi = -1; used = {}
+drop = (M["drop"] if a.drop is None else a.drop)-a.start if M else None; S = []; t = 0; bi = -1; used = {}
 while t/FPS < a.len:
     cid, at = order[len(S) % len(order)]; c = C[cid]; L = LENS[len(S) % len(LENS)]; bi += L; end = round(B[bi]*FPS+.3); n = end-t
     if n < 6: continue
@@ -24,13 +24,14 @@ while t/FPS < a.len:
     if a.style == "beat": s.update(speed="pulse", fast=5.0 if c["fps"] >= 50 else 4.0)
     elif c["motion"] > 1.2: s["speed"] = "ramp_both" if n > 20 else "ramp_in"      # الرامب للكاميرا المتحركة بس
     else: s.update(speed=.5 if c["fps"] >= 50 else 1.0, zoom=[1, 1.05])
-    if a.style == "beat" and L > 1: s["beats"] = L
+    nb = L//2 if per < .5 else L                                # موسيقى سريعة: رامب واحد على كل بيتين
+    if a.style == "beat" and nb > 1: s["beats"] = nb
     if drop and a.style == "event" and abs(t/FPS-drop) < per*.6 and S: s["transition"] = "strobe"
     S.append(s); t = end
 E = dict(size=[int(x) for x in a.size.split("x")], fps=FPS, motion_blur=.6, grade=dict(strength=.8, vignette=.35), shots=S)
 if M:
     E["music"] = dict(file=M["file"], start=a.start, fade_out=1.2)      # كل اللعب في موسيقى المستخدم، بدون ووش ولا بوم
-    if a.style == "event" and drop and drop > 4: E["music"]["lowpass"] = [{"from": 0, "to": round(min(B, key=lambda x: abs(x-drop)), 3), "hz": 900, "sweep": round(per*2, 2)}]
+    if drop and drop < a.len and (a.drop is not None or (a.style == "event" and drop > 4)): E["music"]["lowpass"] = [{"from": 0, "to": round(min(B, key=lambda x: abs(x-drop)), 3), "hz": 900, "sweep": round(per*2, 2)}]
 if a.style == "event": S[0]["speed"] = "ramp_both"; S[-1]["speed"] = "ramp_out"     # بداية ونهاية قوية
 if a.logo: E["logo"] = dict(file=a.logo)
 else: print("تنبيه: ما فيه لوقو. النهاية لازم لوقو المكان، اطلبه أو اختم بلقطة اللافتة")
