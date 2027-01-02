@@ -1,4 +1,5 @@
-"""الصوت: موسيقى + لو باس + فويس أوفر مع دَكينج + مؤثرات على كل ترانزيشن."""
+"""الصوت: موسيقى المستخدم بس، واللعب كله فيها (لو باس، هاي باس، سكتة، تكرار، تيب ستوب، صدى).
+مؤثرات الووش/البوم مقفولة افتراضيا: المستخدم ما يبيها. ما تشتغل إلا لو طلبها بنفسه ("sfx":{"auto":true})."""
 import os, subprocess, numpy as np
 from scipy.signal import butter, sosfiltfilt, sosfilt
 SR = 48000
@@ -36,11 +37,33 @@ def build(p, f0, f1):
         dst = mix if dst is None else dst; i = int(at*SR); x = x[max(0, -i):]; i = max(0, i); x = x[:N-i]; dst[i:i+len(x)] += x*10**(db/20)
     if m:
         x = load(p.path(m["file"]), m.get("start", 0), end+.5); x = np.r_[x, np.zeros((max(0, N-len(x)), 2))][:N]
-        for r in m.get("lowpass", []):          # from/to بالثواني، hz التردد، fade زمن الفتح
-            lo = sosfiltfilt(butter(4, r.get("hz", 4000), fs=SR, output="sos"), x, axis=0); f = r.get("fade", .12)
-            w = (np.clip((T-r["from"])/f, 0, 1)*np.clip((r["to"]-T)/f+1, 0, 1))[:, None]; x = x*(1-w)+lo*w
+        for r in m.get("stutter", []):           # تكرار: يعيد أول len ثانية times مرات (len = نص أو ربع بيت)
+            i, L = int(r["at"]*SR), int(r["len"]*SR); g = x[i:i+L].copy(); k = min(L//4, int(.004*SR)); g[:k] *= np.linspace(0, 1, k)[:, None]; g[-k:] *= np.linspace(1, 0, k)[:, None]
+            for j in range(r.get("times", 4)):
+                y = x[i+j*L:i+(j+1)*L]; y[:] = g[:len(y)]
+        for r in m.get("tape_stop", []):         # الموسيقى تبطأ وتوقف مثل الشريط
+            i, L = int(r["at"]*SR), int(r.get("len", .5)*SR); u = np.arange(L)/L; p2 = i+(u-u*u/2)*L; g = np.c_[[np.interp(p2, np.arange(i, i+L), x[i:i+L, c]) for c in (0, 1)]].T; x[i:i+L] = g*(1-u[:, None]**4)
+        F = [(r, "low") for r in m.get("lowpass", [])]+[(r, "high") for r in m.get("highpass", [])]
+        if m.get("fx_lowpass", True):            # الموسيقى تنكتم مع الإفكت القوي وتفتح معاه
+            for q in p.shots:
+                for o in q.get("fx", []):
+                    o = dict(name=o) if isinstance(o, str) else o
+                    if o["name"] in ("xray", "bw", "exclusion", "distortion"):
+                        s0 = q["start"]+o.get("at", 0)*q["n"]; s1 = min(q["start"]+q["n"], s0+(o.get("frames") or o.get("dur", 1)*q["n"])); F.append((dict([("from", s0/p.fps), ("to", s1/p.fps)], hz=900, fade=.04), "low"))
+        for r, kind in F:                        # from/to بالثواني، hz، fade. to = لحظة الفتح بالضبط (حطها على بيت). sweep = ثواني فتح تدريجي قبل to
+            f = r.get("fade", .06); f0h = r.get("hz", 900 if kind == "low" else 400); sw = r.get("sweep", 0)
+            filt = lambda hz: sosfiltfilt(butter(4, min(hz, SR*.45), kind, fs=SR, output="sos"), x, axis=0)
+            w = (np.clip((T-r["from"])/f, 0, 1)*np.clip((r["to"]-T)/f, 0, 1))[:, None]; y = filt(f0h)
+            if sw and kind == "low":
+                u = np.clip((T-(r["to"]-sw))/sw, 0, 1)*4
+                y = sum(filt(f0h*(14000/f0h)**(j/4))*np.clip(1-np.abs(u-j), 0, 1)[:, None] for j in range(5))
+            x = x*(1-w)+y*w
         for c in m.get("cuts", []):              # سكتات: تقطع الموسيقى لحظة قبل الدروب
             x *= 1-(np.clip((T-c[0])/.02, 0, 1)*np.clip((c[1]-T)/.02, 0, 1))[:, None]
+        if m.get("echo_out"):                    # توقف الموسيقى على البيت ويبقى صداها (تحت اللوقو)
+            i = int(m["echo_out"]*SR); R = int(1.8*SR); ir = noise(1.8, 9)*np.exp(-np.arange(R)/SR*3.2)[:, None]; src = x[max(0, i-int(.6*SR)):i]
+            from scipy.signal import fftconvolve
+            t = fftconvolve(src, ir, axes=0)[len(src):]; t *= .5*np.sqrt((src**2).mean())/(np.sqrt((t[:SR//4]**2).mean())+1e-9); x[i:] = 0; t = t[:N-i]; x[i:i+len(t)] += t
         q = m.get("fade_out", 1.5); x *= (np.clip((end-.3-T)/q, 0, 1)**1.5)[:, None]; v = np.zeros((N, 2))
         for o in e.get("voice", []): put(load(p.path(o["file"])), o["at"], o.get("gain", 0), v)
         if e.get("voice"):
@@ -54,11 +77,11 @@ def build(p, f0, f1):
         if f: x = load(f); pk = np.abs(x).max(1).argmax()/SR
         else: x, pk = sfx(name)
         put(x, at-pk, g+db)
-    if S.get("auto", True):
+    if S.get("auto", False):
         for q in p.shots[1:]:
             o = q.get("transition", "cut"); o = o if isinstance(o, str) else o["name"]
             for n, k, db in AUTO.get(o, []): hit(n, (q["start"]+k)/p.fps, db)
-    if S.get("auto", True) and p.logo and p.slam: hit("flash", p.logo_at/p.fps, 0); hit("boom", p.logo_at/p.fps, 3); hit("riser", p.logo_at/p.fps, -6)
+    if S.get("auto", False) and p.logo and p.slam: hit("flash", p.logo_at/p.fps, 0); hit("boom", p.logo_at/p.fps, 3); hit("riser", p.logo_at/p.fps, -6)
     for o in S.get("extra", []): hit(o["name"], o["at"], o.get("gain", 0))
     mix = mix[int(f0/p.fps*SR):int(f1/p.fps*SR)]; r = np.sqrt((mix**2).mean()) if len(mix) else 0
     if r > 1e-5: mix *= 10**(-15/20)/r

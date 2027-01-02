@@ -29,8 +29,8 @@ while t/FPS < a.len:
     S.append(s); t = end
 E = dict(size=[int(x) for x in a.size.split("x")], fps=FPS, motion_blur=.6, grade=dict(strength=.8, vignette=.35), shots=S)
 if M:
-    E["music"] = dict(file=M["file"], start=a.start, fade_out=2)
-    if a.style == "event" and drop and drop > 4: E["music"]["lowpass"] = [{"from": round(drop*.25, 2), "to": round(drop, 2), "hz": 4000}]; E["sfx"] = dict(extra=[dict(name="riser", at=round(drop, 2), gain=-4), dict(name="boom", at=round(drop, 2))])
+    E["music"] = dict(file=M["file"], start=a.start, fade_out=1.2)      # كل اللعب في موسيقى المستخدم، بدون ووش ولا بوم
+    if a.style == "event" and drop and drop > 4: E["music"]["lowpass"] = [{"from": 0, "to": round(min(B, key=lambda x: abs(x-drop)), 3), "hz": 900, "sweep": round(per*2, 2)}]
 if a.style == "event": S[0]["speed"] = "ramp_both"; S[-1]["speed"] = "ramp_out"     # بداية ونهاية قوية
 if a.logo: E["logo"] = dict(file=a.logo)
 else: print("تنبيه: ما فيه لوقو. النهاية لازم لوقو المكان، اطلبه أو اختم بلقطة اللافتة")

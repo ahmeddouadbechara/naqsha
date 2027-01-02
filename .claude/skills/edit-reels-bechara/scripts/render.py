@@ -155,7 +155,9 @@ class Renderer:
             else:
                 ma, mb = fx.mask(A), fx.mask(B)
                 if fx.mask_ok(ma) and fx.mask_ok(mb): (ax, ay, ah), (bx, by, bh) = fx.bbox(ma), fx.bbox(mb); r = 1
-            if r: z = clamp(ah/bh, .7, 1.8); r = (z, clamp(ax-(.5+(bx-.5)*z), -.3, .3), clamp(ay-(.5+(by-.5)*z), -.3, .3))
+            if r:                                        # الزوم 1 فأكثر والإزاحة داخل حدود الصورة، عشان ما تبان حواف معكوسة
+                z = clamp(max(ah/bh, 1+2*max(abs(ax-bx), abs(ay-by))), 1, 1.6); m = (z-1)/2
+                r = (z, clamp(ax-(.5+(bx-.5)*z), -m, m), clamp(ay-(.5+(by-.5)*z), -m, m))
             s.match[b["i"]] = r
         return s.match[b["i"]]
     def caption(s, im, c, k, n):
