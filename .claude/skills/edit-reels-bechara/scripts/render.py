@@ -2,11 +2,15 @@
 """يرندر المونتاج من edit.json.   python3 render.py edit.json out.mp4 [--preview] [--range 2.0 6.0] [--still 3.2 x.png]"""
 import sys, os, json, math, subprocess, hashlib, argparse, collections, functools
 import multiprocessing as mp
-Pool = mp.get_context("fork").Pool
 import cv2, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fx
 from fx import ease, clamp, SPAN, FX
+def imread(p, flag=1): return cv2.imdecode(np.fromfile(p, np.uint8), flag)      # يقرا المسارات العربية على ويندوز
+def Pool(n, path, prev): return mp.get_context("spawn").Pool(n, _init, (path, prev))
+def _init(path, prev):
+    global _P; _P = Project(path, prev)
+for _s in (sys.stdout, sys.stderr): _s.reconfigure(encoding="utf-8", errors="replace")     # ويندوز
 IMG = (".png", ".jpg", ".jpeg", ".webp")
 
 @functools.lru_cache(None)
@@ -110,7 +114,7 @@ class Renderer:
     def src(s, q, k):
         """فريم المصدر عند الفريم المحلي k (ممكن سالب أو أكبر من الطول) مع موشن بلر حسب السرعة"""
         if q["still"]:
-            im = cv2.imread(q["path"]); h, w = im.shape[:2]; z = max(s.p.W/w, s.p.H/h); im = cv2.resize(im, (math.ceil(w*z), math.ceil(h*z)), interpolation=cv2.INTER_AREA)
+            im = imread(q["path"]); h, w = im.shape[:2]; z = max(s.p.W/w, s.p.H/h); im = cv2.resize(im, (math.ceil(w*z), math.ceil(h*z)), interpolation=cv2.INTER_AREA)
             y, x = (im.shape[0]-s.p.H)//2, (im.shape[1]-s.p.W)//2; return im[y:y+s.p.H, x:x+s.p.W].astype(np.float32)/255
         n = q["n"]; T, V = q["t"], q["v"]
         t = k*V[0] if k < 0 else T[n-1]+(k-n+1)*V[-1] if k >= n else T[k]; v = V[int(clamp(k, 0, n-1))]
@@ -167,7 +171,7 @@ class Renderer:
             ar = any("\u0600" <= x <= "\u06ff" for x in key); S = round(W*c.get("size", .041)); f = c.get("font")
             if not f:
                 here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fonts"); opts = ([here+"/Cairo.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if ar else
-                    ["/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf", "/usr/share/fonts/opentype/inter/Inter-BoldItalic.otf"])
+                    ["/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf", "/usr/share/fonts/opentype/inter/Inter-BoldItalic.otf", "C:/Windows/Fonts/arialbi.ttf", here+"/Cairo.ttf"])
                 f = next((x for x in opts if os.path.exists(x)), None)
                 if not f: sys.exit("حط خط للكابشن في caption.font")
             F = ImageFont.truetype(s.p.path(f), S)
@@ -210,19 +214,19 @@ class Renderer:
         L = s.p.logo; d = s.p.total-s.p.logo_at; a = a or clamp((g-s.p.logo_at)/15)*clamp((s.p.total-g)/21)
         if "logo" not in s.caps:
             if "file" in L:
-                l = cv2.imread(s.p.path(L["file"]), -1); w = int(s.p.W*L.get("width", .52)); l = cv2.resize(l, (w, l.shape[0]*w//l.shape[1]), interpolation=cv2.INTER_AREA).astype(np.float32)/255
+                l = imread(s.p.path(L["file"]), -1); w = int(s.p.W*L.get("width", .52)); l = cv2.resize(l, (w, l.shape[0]*w//l.shape[1]), interpolation=cv2.INTER_AREA).astype(np.float32)/255
                 al = l[..., 3] if l.ndim == 3 and l.shape[2] == 4 else None; col = l[..., :3] if l.ndim == 3 else np.dstack([l]*3)
                 if al is None: al = col.max(2) if col[0, 0].mean() < .5 else 1-col.min(2)
                 if L.get("white", True): col = np.ones_like(col)
                 A = np.zeros((s.p.H, s.p.W, 4), np.float32); y, x = (s.p.H-l.shape[0])//2, (s.p.W-w)//2; A[y:y+l.shape[0], x:x+w, :3] = col*al[..., None]; A[y:y+l.shape[0], x:x+w, 3] = al
             else:
                 from PIL import Image, ImageDraw, ImageFont
-                m = Image.new("L", (s.p.W, s.p.H)); F = ImageFont.truetype(s.p.path(L.get("font", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf")), int(s.p.W*L.get("size", .085)))
+                m = Image.new("L", (s.p.W, s.p.H)); F = ImageFont.truetype(s.p.path(L.get("font", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fonts", "Cairo.ttf"))), int(s.p.W*L.get("size", .085)))
                 ImageDraw.Draw(m).text((s.p.W/2, s.p.H/2), L.get("text", ""), font=F, fill=255, anchor="mm"); m = np.asarray(m, np.float32)/255; A = np.dstack([m]*4)
             s.caps["logo"] = A, fx.soft(A[..., :3].copy(), s.p.W*.01)*.5
         A, gl = s.caps["logo"]; return fx.screen(im*(1-A[..., 3:]*a)+A[..., :3]*a, gl*a)
 
-_P = None                                       # يورث للعمليات الفرعية بالـ fork
+_P = None                                       # كل عملية فرعية تبنيه بنفسها (يشتغل على ويندوز وماك ولينكس)
 def _conf(i): _P.conform(_P.shots[i])
 def _chunk(a):
     prev, f0, f1, out = a; cv2.setNumThreads(1); p = _P; R = Renderer(p)
@@ -237,13 +241,13 @@ def main():
     a = argparse.ArgumentParser(); a.add_argument("edit"); a.add_argument("out"); a.add_argument("--preview", action="store_true"); a.add_argument("--range", nargs=2, type=float); a.add_argument("--still", type=float)
     a.add_argument("--jobs", type=int, default=max(1, min(os.cpu_count() or 2, 8))); a = a.parse_args(); global _P; p = _P = Project(a.edit, a.preview)
     for w in p.warn: print("تنبيه:", w)
-    with Pool(max(1, a.jobs//2)) as pool: pool.map(_conf, range(len(p.shots)), 1)
+    with Pool(max(1, a.jobs//2), a.edit, a.preview) as pool: pool.map(_conf, range(len(p.shots)), 1)
     if a.still is not None: cv2.imwrite(a.out, (np.clip(Renderer(p).frame(round(a.still*p.fps)), 0, 1)*255+.5).astype(np.uint8)); return
     f0, f1 = (round(x*p.fps) for x in a.range) if a.range else (0, p.total); f1 = min(f1, p.total)
     parts = [(a.preview, i, min(i+40, f1), os.path.join(p.cache, f"seg_{os.getpid()}_{i:06d}.mp4")) for i in range(f0, f1, 40)]
-    with Pool(a.jobs) as pool:
+    with Pool(a.jobs, a.edit, a.preview) as pool:
         for i, _ in enumerate(pool.imap(_chunk, parts)): print(f"\r{min(i*40+40, f1-f0)}/{f1-f0} فريم", end="", flush=True)
-    print(); lst = os.path.join(p.cache, f"l{os.getpid()}.txt"); open(lst, "w").write("".join(f"file '{x[3]}'\n" for x in parts))
+    print(); lst = os.path.join(p.cache, f"l{os.getpid()}.txt"); open(lst, "w", encoding="utf-8").write("".join(f"file '{os.path.basename(x[3])}'\n" for x in parts))
     import audio; wav = audio.build(p, f0, f1)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav, "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", a.out], check=True)
     for x in [y[3] for y in parts]+[lst, wav]: os.remove(x)

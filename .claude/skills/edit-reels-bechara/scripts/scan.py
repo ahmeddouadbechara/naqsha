@@ -43,9 +43,9 @@ def main():
         row = np.hstack(F); row = cv2.copyMakeBorder(row, 22, 0, 0, 0, cv2.BORDER_CONSTANT); cv2.putText(row, f"#{i} {os.path.basename(m['file'])[:40]}  {m['dur']}s {m['fps']}fps motion {m['motion']}", (4, 16), 0, .5, (0, 255, 255), 1, cv2.LINE_AA)
         for j, x in enumerate(t): cv2.putText(row, f"{x:.1f}", (j*160+4, 40), 0, .45, (0, 255, 0), 1, cv2.LINE_AA)
         rows.append(row)
-    for s in range(0, len(rows), 5): cv2.imwrite(f"{out}/sheet_{s//5:02d}.jpg", np.vstack(rows[s:s+5]))
+    for s in range(0, len(rows), 5): cv2.imencode(".jpg", np.vstack(rows[s:s+5]))[1].tofile(f"{out}/sheet_{s//5:02d}.jpg")
     M = [music(f) for f in fs if f.lower().endswith(AUD)]; I = [os.path.abspath(f) for f in fs if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
-    json.dump(dict(clips=[r[0] for r in R], music=M, images=I), open(f"{out}/clips.json", "w"), ensure_ascii=False, indent=1)
+    json.dump(dict(clips=[r[0] for r in R], music=M, images=I), open(f"{out}/clips.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     for r in R: print(r[0])
     for m in M: print({k: v for k, v in m.items() if k != "beats"})
 if __name__ == "__main__": main()

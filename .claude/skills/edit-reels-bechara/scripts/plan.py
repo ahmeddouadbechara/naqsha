@@ -2,7 +2,8 @@
 """مسودة edit.json على البيت. بعدها عدلها بعينك.
 python3 plan.py scan/clips.json edit.json --style beat|event [--order 3,1,5:2.4,...] [--len 30] [--music 0] [--logo logo.png] [--size 1080x1920]
 order: رقم الكليب، و ":ثانية" لبداية اللقطة (بدونها best_in)"""
-import json, argparse
+import sys, json, argparse
+for _s in (sys.stdout, sys.stderr): _s.reconfigure(encoding="utf-8", errors="replace")     # ويندوز
 a = argparse.ArgumentParser(); a.add_argument("clips"); a.add_argument("out"); a.add_argument("--style", default="event", choices=["beat", "event"]); a.add_argument("--order"); a.add_argument("--len", type=float, default=30)
 a.add_argument("--music", type=int, default=0); a.add_argument("--start", type=float, default=0); a.add_argument("--drop", type=float, help="وقت الدروب في الأغنية (بالثواني)"); a.add_argument("--logo"); a.add_argument("--size", default="1080x1920"); a = a.parse_args()
 J = json.load(open(a.clips, encoding="utf-8")); C = {c["id"]: c for c in J["clips"] if "error" not in c}; M = J["music"][a.music] if J["music"] else None; FPS = 30
@@ -35,4 +36,4 @@ if M:
 if a.style == "event": S[0]["speed"] = "ramp_both"; S[-1]["speed"] = "ramp_out"     # بداية ونهاية قوية
 if a.logo: E["logo"] = dict(file=a.logo)
 else: print("تنبيه: ما فيه لوقو. النهاية لازم لوقو المكان، اطلبه أو اختم بلقطة اللافتة")
-json.dump(E, open(a.out, "w"), ensure_ascii=False, indent=1); print(f"{len(S)} لقطة، {t/FPS:.1f} ث، بيت كل {per*FPS:.1f} فريم")
+json.dump(E, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1); print(f"{len(S)} لقطة، {t/FPS:.1f} ث، بيت كل {per*FPS:.1f} فريم")
